@@ -157,6 +157,8 @@ export const dagNodeBaseSchema = z.object({
     .optional(),
   effort: effortLevelSchema.optional(),
   thinking: thinkingConfigSchema.optional(),
+  /** Kimi provider: maps to CLI session `yoloMode` (auto-approve tools). */
+  yoloMode: z.boolean().optional(),
   maxBudgetUsd: z.number().positive().optional(),
   systemPrompt: z.string().min(1).optional(),
   fallbackModel: z.string().min(1).optional(),

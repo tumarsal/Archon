@@ -48,6 +48,12 @@ export { resolveClaudeBinaryPath, fileExists as claudeFileExists } from './claud
 
 // Community providers
 export {
+  KimiProvider,
+  parseKimiConfig,
+  registerKimiProvider,
+  type KimiProviderDefaults,
+} from './community/kimi';
+export {
   PiProvider,
   parsePiConfig,
   registerPiProvider,

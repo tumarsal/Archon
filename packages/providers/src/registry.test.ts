@@ -11,6 +11,7 @@ import {
   registerCommunityProviders,
   clearRegistry,
 } from './registry';
+import { registerKimiProvider } from './community/kimi/registration';
 import { registerPiProvider } from './community/pi/registration';
 import { UnknownProviderError } from './errors';
 import type { ProviderRegistration, IAgentProvider, ProviderCapabilities } from './types';
@@ -252,16 +253,15 @@ describe('registry', () => {
   describe('registerCommunityProviders (aggregator)', () => {
     test('registers all bundled community providers', () => {
       registerCommunityProviders();
-      // Pi is currently the only community provider bundled. When more are
-      // added, they should appear here automatically.
       expect(isRegisteredProvider('pi')).toBe(true);
+      expect(isRegisteredProvider('kimi')).toBe(true);
     });
 
     test('is idempotent', () => {
       registerCommunityProviders();
       expect(() => registerCommunityProviders()).not.toThrow();
-      const piCount = getRegisteredProviders().filter(p => p.id === 'pi').length;
-      expect(piCount).toBe(1);
+      expect(getRegisteredProviders().filter(p => p.id === 'pi')).toHaveLength(1);
+      expect(getRegisteredProviders().filter(p => p.id === 'kimi')).toHaveLength(1);
     });
   });
 
@@ -316,6 +316,41 @@ describe('registry', () => {
         .map(p => p.id)
         .sort();
       expect(ids).toEqual(['claude', 'codex', 'pi']);
+    });
+  });
+
+  describe('registerKimiProvider (community provider)', () => {
+    test('registers kimi with builtIn: false', () => {
+      registerKimiProvider();
+      const reg = getRegistration('kimi');
+      expect(reg.id).toBe('kimi');
+      expect(reg.displayName).toBe('Kimi (Moonshot, community)');
+      expect(reg.builtIn).toBe(false);
+    });
+
+    test('is idempotent', () => {
+      registerKimiProvider();
+      expect(() => registerKimiProvider()).not.toThrow();
+      expect(getRegisteredProviders().filter(p => p.id === 'kimi')).toHaveLength(1);
+    });
+
+    test('declares expected capabilities', () => {
+      registerKimiProvider();
+      const caps = getProviderCapabilities('kimi');
+      expect(caps.sessionResume).toBe(true);
+      expect(caps.thinkingControl).toBe(true);
+      expect(caps.envInjection).toBe(true);
+      expect(caps.structuredOutput).toBe(true);
+      expect(caps.mcp).toBe(false);
+      expect(caps.hooks).toBe(false);
+    });
+
+    test('community bundle registers kimi alongside pi without collisions', () => {
+      registerCommunityProviders();
+      const ids = getRegisteredProviders()
+        .map(p => p.id)
+        .sort();
+      expect(ids).toEqual(['claude', 'codex', 'kimi', 'pi']);
     });
   });
 });

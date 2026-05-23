@@ -98,6 +98,34 @@ export interface PiProviderDefaults {
   maxConcurrent?: number;
 }
 
+/**
+ * Community provider defaults for Kimi (@moonshot-ai/kimi-agent-sdk + Kimi Code CLI).
+ * Typed for documentation; consumed via `assistants.kimi` without a core-package slot.
+ */
+export interface KimiProviderDefaults {
+  [key: string]: unknown;
+  /** Default model id for Kimi CLI (e.g. `kimi-latest`). */
+  model?: string;
+  /** Enable thinking mode when the model supports it. */
+  thinking?: boolean;
+  /**
+   * When true, Kimi auto-approves tool actions (matches headless workflow runs).
+   * Set false only when driving approvals interactively.
+   * @default true
+   */
+  yoloMode?: boolean;
+  /** Path to the `kimi` executable if not on `PATH`. */
+  executable?: string;
+  /**
+   * Override Kimi share/config directory (SDK `KIMI_SHARE_DIR` / `parseConfig(shareDir)`).
+   */
+  shareDir?: string;
+  /**
+   * Env vars merged into the Kimi CLI session. Existing `process.env` keys are not overwritten.
+   */
+  env?: Record<string, string>;
+}
+
 /** Generic per-provider defaults bag used by config surfaces and UI. */
 export type ProviderDefaults = Record<string, unknown>;
 
@@ -220,6 +248,8 @@ export interface NodeConfig {
   denied_tools?: string[];
   effort?: string;
   thinking?: unknown;
+  /** Kimi CLI: auto-approve tool actions (headless); overrides `assistants.kimi.yoloMode`. */
+  yoloMode?: boolean;
   sandbox?: unknown;
   betas?: string[];
   output_format?: Record<string, unknown>;

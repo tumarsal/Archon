@@ -208,6 +208,23 @@ The coding agent handles workflow selection, branch naming, and worktree isolati
 
 > **Important:** Always run Claude Code from your target repo, not from the Archon repo. The setup wizard copies the Archon skill into your project so it works from there.
 
+### Moonshot Kimi (optional)
+
+Archon can drive **[Kimi Code](https://platform.kimi.ai/)** via the `kimi` CLI ([Agent SDK](https://www.npmjs.com/package/@moonshot-ai/kimi-agent-sdk)). Install and authenticate the CLI per Moonshot’s docs first (`kimi` on your `PATH`, or set `assistants.kimi.executable` to the binary).
+
+**Global defaults** (`~/.archon/config.yaml` or repo `.archon/config.yaml` under `assistants.kimi`):
+
+| Setting | Purpose |
+|---------|---------|
+| `model` | Model id (e.g. `kimi-latest`). Optional — CLI/`parseConfig` defaults apply. |
+| `thinking` | Enable thinking mode when supported (`true` / `false`). |
+| `yoloMode` | Auto-approve tool runs (`true` by default — suited for headless workflows). |
+| `executable` | Path to `kimi` if not on `PATH`. |
+| `shareDir` | Kimi config/state dir (maps to SDK `shareDir` / `KIMI_SHARE_DIR`). |
+| `env` | Extra env vars for the CLI session (only fills keys **not** already set in your shell). |
+
+**Workflows:** set `provider: kimi` on the workflow or on individual DAG nodes. Per-node overrides include `model`, `thinking`, and `yoloMode`. Chat/default assistant: `DEFAULT_AI_ASSISTANT=kimi` or `defaultAssistant: kimi` in config.
+
 ## Web UI
 
 Archon includes a web dashboard for chatting with your coding agent, running workflows, and monitoring activity. Binary installs: run `archon serve` to download and start the web UI in one step. From source: ask your coding agent to run the frontend from the Archon repo, or run `bun run dev` from the repo root yourself.
@@ -282,11 +299,11 @@ The Web UI and CLI work out of the box. Optionally connect a chat platform for r
       ┌───────┴────────┐          ┌───────┴────────┐
       │                │          │                │
       ▼                ▼          ▼                ▼
-┌───────────┐  ┌────────────┐  ┌──────────────────────────┐
-│  Command  │  │  Workflow  │  │    AI Assistant Clients  │
-│  Handler  │  │  Executor  │  │   (Claude / Codex / Pi)  │
-│  (Slash)  │  │  (YAML)    │  │                          │
-└───────────┘  └────────────┘  └──────────────────────────┘
+┌───────────┐  ┌────────────┐  ┌───────────────────────────────┐
+│  Command  │  │  Workflow  │  │    AI Assistant Clients       │
+│  Handler  │  │  Executor  │  │ (Claude / Codex / Pi / Kimi) │
+│  (Slash)  │  │  (YAML)    │  │                               │
+└───────────┘  └────────────┘  └───────────────────────────────┘
       │              │                      │
       └──────────────┴──────────────────────┘
                            │
@@ -310,7 +327,7 @@ Full documentation is available at **[archon.diy](https://archon.diy)**.
 | [Authoring Workflows](https://archon.diy/guides/authoring-workflows/) | Create custom YAML workflows |
 | [Authoring Commands](https://archon.diy/guides/authoring-commands/) | Create reusable AI commands |
 | [Configuration](https://archon.diy/reference/configuration/) | All config options, env vars, YAML settings |
-| [AI Assistants](https://archon.diy/getting-started/ai-assistants/) | Claude, Codex, and Pi setup details |
+| [AI Assistants](https://archon.diy/getting-started/ai-assistants/) | Claude, Codex, Pi, and Kimi setup details |
 | [Deployment](https://archon.diy/deployment/) | Docker, VPS, production setup |
 | [Architecture](https://archon.diy/reference/architecture/) | System design and internals |
 | [Troubleshooting](https://archon.diy/reference/troubleshooting/) | Common issues and fixes |
