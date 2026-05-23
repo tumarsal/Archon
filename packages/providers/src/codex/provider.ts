@@ -19,6 +19,7 @@ import type {
 import { parseCodexConfig } from './config';
 import { CODEX_CAPABILITIES } from './capabilities';
 import { resolveCodexBinaryPath } from './binary-resolver';
+import { normalizeCodexOutputSchema } from './output-schema';
 import { createLogger } from '@archon/paths';
 import { loadMcpConfig } from '../mcp/config';
 
@@ -282,10 +283,10 @@ function buildTurnOptions(requestOptions?: SendQueryOptions): {
     requestOptions?.outputFormat ?? requestOptions?.nodeConfig?.output_format
   );
   if (requestOptions?.outputFormat) {
-    turnOptions.outputSchema = requestOptions.outputFormat.schema;
+    turnOptions.outputSchema = normalizeCodexOutputSchema(requestOptions.outputFormat.schema);
   }
   if (requestOptions?.nodeConfig?.output_format && !requestOptions?.outputFormat) {
-    turnOptions.outputSchema = requestOptions.nodeConfig.output_format;
+    turnOptions.outputSchema = normalizeCodexOutputSchema(requestOptions.nodeConfig.output_format);
   }
   // Signal assignment is intentionally per-attempt (in sendQuery's retry
   // loop), not here. Reusing a single AbortSignal across retries can poison

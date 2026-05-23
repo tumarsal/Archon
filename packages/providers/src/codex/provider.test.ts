@@ -682,7 +682,14 @@ describe('CodexProvider', () => {
 
       expect(mockRunStreamed).toHaveBeenCalledWith(
         'test prompt',
-        expect.objectContaining({ outputSchema: schema })
+        expect.objectContaining({
+          outputSchema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { summary: { type: 'string' } },
+            required: ['summary'],
+          },
+        })
       );
     });
 

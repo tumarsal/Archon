@@ -1,0 +1,221 @@
+name: jira-task-execution
+description: |
+  Use when: нужно выполнить задачу из Jira от получения ключа до готового PR.
+  Triggers: «выполни задачу из jira», «сделай тикет PROJ-123», «реализуй задачу из jira и открой pr».
+  Does: получает данные тикета, формирует план, реализует изменения, прогоняет проверки, готовит и публикует PR с привязкой к Jira.
+  NOT for: массовый triage Jira-бэклога, релиз-менеджмент, или только чтение/отчёт без изменений в коде.
+
+provider: codex
+interactive: true
+
+nodes:
+  - id: collect-jira-input
+    prompt: |
+      Собери входные данные для выполнения Jira-задачи.
+
+      Исходный запрос пользователя:
+      создай workflow по выполнению задачи из jira
+
+      Нужно получить или вывести из запроса:
+      - jira_key_or_url: ключ Jira вида PROJ-123 или ссылка на тикет
+      - base_branch: целевая ветка для работы, по умолчанию dev
+      - readiness_criteria: критерии готовности, если пользователь их указал
+      - repository_context: важные ограничения по репозиторию, если они известны
+
+      Если ключ или ссылка на Jira не указаны, запроси их у пользователя.
+      Если целевая ветка не указана, используй dev.
+      Верни только структурированный JSON.
+    model: haiku
+    output_format:
+      type: object
+      properties:
+        jira_key_or_url:
+          type: string
+        base_branch:
+          type: string
+        readiness_criteria:
+          type: array
+          items:
+            type: string
+        repository_context:
+          type: string
+      required:
+        - jira_key_or_url
+        - base_branch
+        - readiness_criteria
+        - repository_context
+
+  - id: fetch-jira-task
+    command: archon-fetch-jira-task
+    depends_on:
+      - collect-jira-input
+
+  - id: plan-implementation
+    prompt: |
+      На основе входных данных и полученной Jira-задачи подготовь план реализации.
+
+      Входные данные:
+      $collect-jira-input.output
+
+      Данные Jira:
+      $fetch-jira-task.output
+
+      Сформируй:
+      - краткое резюме задачи
+      - границы изменений
+      - допущения и открытые вопросы
+      - критерии готовности
+      - план реализации по шагам
+      - ожидаемые проверки
+
+      Не изменяй файлы и не запускай команды. Верни только структурированный JSON.
+    output_format:
+      type: object
+      properties:
+        summary:
+          type: string
+        scope:
+          type: array
+          items:
+            type: string
+        assumptions:
+          type: array
+          items:
+            type: string
+        readiness_criteria:
+          type: array
+          items:
+            type: string
+        implementation_plan:
+          type: array
+          items:
+            type: string
+        validation_plan:
+          type: array
+          items:
+            type: string
+      required:
+        - summary
+        - scope
+        - assumptions
+        - readiness_criteria
+        - implementation_plan
+        - validation_plan
+    depends_on:
+      - fetch-jira-task
+
+  - id: confirm-scope
+    approval:
+      message: |
+        Review the Jira task summary, scope, assumptions, and implementation plan from $plan-implementation.output.
+        Approve to create a work branch and start code changes.
+      capture_response: true
+    depends_on:
+      - plan-implementation
+
+  - id: create-work-branch
+    bash: |
+      #!/bin/bash
+      set -euo pipefail
+
+      BASE_BRANCH="$collect-jira-input.output.base_branch"
+      JIRA_INPUT="$collect-jira-input.output.jira_key_or_url"
+      JIRA_KEY="$(printf '%s' "$JIRA_INPUT" | grep -Eo '[A-Z][A-Z0-9]+-[0-9]+' | head -n 1)"
+
+      if [ -z "$JIRA_KEY" ]; then
+        echo "Unable to derive Jira key from input: $JIRA_INPUT" >&2
+        exit 1
+      fi
+
+      BRANCH_NAME="feature/${JIRA_KEY,,}"
+
+      git fetch origin "$BASE_BRANCH"
+      git checkout "$BASE_BRANCH"
+      git pull --ff-only origin "$BASE_BRANCH"
+      git checkout -b "$BRANCH_NAME"
+
+      echo "$BRANCH_NAME"
+    timeout: 120000
+    depends_on:
+      - confirm-scope
+
+  - id: implement-task
+    command: archon-implement-tasks
+    depends_on:
+      - create-work-branch
+
+  - id: run-validation
+    command: archon-validate
+    depends_on:
+      - implement-task
+
+  - id: prepare-pr-body
+    prompt: |
+      Подготовь тело PR на основе Jira-задачи, плана, выполненной реализации и результатов проверок.
+
+      Входные данные:
+      $collect-jira-input.output
+
+      Jira:
+      $fetch-jira-task.output
+
+      План:
+      $plan-implementation.output
+
+      Реализация:
+      $implement-task.output
+
+      Проверки:
+      $run-validation.output
+
+      Требования к PR body:
+      - Summary: что изменено
+      - Jira: ключ или ссылка на задачу
+      - Validation: какие проверки выполнены и их статус
+      - Risks/Notes: важные риски, миграции или ручные шаги
+      - Closing line: Closes или Resolves с Jira key/link
+
+      Верни только структурированный JSON.
+    output_format:
+      type: object
+      properties:
+        title:
+          type: string
+        body:
+          type: string
+        closing_reference:
+          type: string
+      required:
+        - title
+        - body
+        - closing_reference
+    depends_on:
+      - run-validation
+
+  - id: create-pr
+    command: archon-create-pr
+    depends_on:
+      - prepare-pr-body
+
+  - id: post-result
+    prompt: |
+      Сформируй финальный результат выполнения workflow для пользователя.
+
+      Включи:
+      - Jira key/link
+      - рабочую ветку
+      - что было сделано
+      - статус проверок
+      - ссылку на PR или результат команды создания PR
+      - оставшиеся ручные шаги, если есть
+
+      Данные:
+      Input: $collect-jira-input.output
+      Jira: $fetch-jira-task.output
+      Branch: $create-work-branch.output
+      Implementation: $implement-task.output
+      Validation: $run-validation.output
+      PR body: $prepare-pr-body.output
+      PR creation: $create-pr.output
+    depends_on:
+      - create-pr
