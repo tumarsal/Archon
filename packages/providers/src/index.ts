@@ -33,6 +33,17 @@ export {
 // Error
 export { UnknownProviderError } from './errors';
 
+// Cross-provider model tier remapping
+export {
+  classifyModelFamily,
+  classifyModelTier,
+  isModelNativeToProvider,
+  remapModelForProvider,
+  type ModelFamily,
+  type ModelTier,
+  type RemapModelResult,
+} from './model-compat';
+
 // Provider classes
 export { ClaudeProvider } from './claude/provider';
 export { CodexProvider } from './codex/provider';

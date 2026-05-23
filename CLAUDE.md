@@ -512,8 +512,9 @@ assistants:
 
 **Model Validation:**
 - Workflows are validated at load time for provider _identity_ only — `provider:` (workflow-level and per-node) must be a registered provider id, otherwise the YAML is rejected with `Unknown provider '<id>'. Registered: claude, codex, pi`.
-- Model strings are NOT validated by Archon. Whatever the user writes in `model:` is forwarded verbatim to the resolved SDK. Vendor SDKs ship new models faster than Archon can update; the SDK and the upstream API are the source of truth for what names exist.
+- Model strings are NOT validated at YAML load time. Vendor SDKs ship new models faster than Archon can update; unknown strings still pass through to the SDK when remapping cannot classify them.
 - Provider is resolved via an explicit chain: `node.provider ?? workflow.provider ?? config.assistant`. Model never influences provider selection.
+- At execution time, foreign model names (e.g. `model: sonnet` with `defaultAssistant: codex`) are remapped to an equivalent tier on the resolved provider via `@archon/providers/model-compat` (`fast` / `standard` / `premium` / `long_context`). Native model strings for that provider are unchanged. A user-visible note is sent when a node model is remapped.
 
 ### Running the App in Worktrees
 

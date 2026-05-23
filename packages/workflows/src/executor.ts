@@ -13,7 +13,11 @@ import { executeDagWorkflow } from './dag-executor';
 import { logWorkflowStart, logWorkflowError } from './logger';
 import { formatDuration, parseDbTimestamp } from './utils/duration';
 import { getWorkflowEventEmitter } from './event-emitter';
-import { isRegisteredProvider, getRegisteredProviders } from '@archon/providers';
+import {
+  isRegisteredProvider,
+  getRegisteredProviders,
+  remapModelForProvider,
+} from '@archon/providers';
 import { classifyError, safeSendMessage, type SendMessageContext } from './executor-shared';
 
 /** Lazy-initialized logger (deferred so test mocks can intercept createLogger) */
@@ -259,7 +263,7 @@ export async function executeWorkflow(
 
   // Resolve provider and model once (used by all nodes).
   // Provider is explicit: node.provider ?? workflow.provider ?? config.assistant.
-  // Model strings pass through to the SDK as-is — the SDK validates at request time.
+  // Foreign model strings remap to an equivalent tier on the resolved provider.
   const resolvedProvider: string = workflow.provider ?? config.assistant;
   const providerSource = workflow.provider ? 'workflow definition' : 'config';
   if (!isRegisteredProvider(resolvedProvider)) {
@@ -271,7 +275,11 @@ export async function executeWorkflow(
     );
   }
   const assistantDefaults = config.assistants[resolvedProvider];
-  const resolvedModel = workflow.model ?? (assistantDefaults?.model as string | undefined);
+  const workflowRawModel = workflow.model ?? (assistantDefaults?.model as string | undefined);
+  const workflowRemap = remapModelForProvider(workflowRawModel, resolvedProvider, {
+    model: assistantDefaults?.model as string | undefined,
+  });
+  const resolvedModel = workflowRemap.model;
 
   getLog().info(
     {
@@ -279,6 +287,9 @@ export async function executeWorkflow(
       provider: resolvedProvider,
       providerSource,
       model: resolvedModel,
+      modelRemapped: workflowRemap.remapped,
+      modelRemapFrom: workflowRemap.remapped ? workflowRawModel : undefined,
+      modelRemapTier: workflowRemap.remapped ? workflowRemap.tier : undefined,
     },
     'workflow_provider_resolved'
   );

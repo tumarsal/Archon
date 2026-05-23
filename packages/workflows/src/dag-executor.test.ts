@@ -7759,6 +7759,43 @@ describe('provider resolution -- regression for #1610', () => {
     // getAgentProvider must have been called with 'codex', not 'claude'
     expect(mockGetAgentProviderDag).toHaveBeenCalledWith('codex');
     expect(mockGetAgentProviderDag).not.toHaveBeenCalledWith('claude');
+    expect(mockSendQueryDag.mock.calls.length).toBeGreaterThan(0);
+    const optionsArg = mockSendQueryDag.mock.calls[0]?.[3] as { model?: string };
+    expect(optionsArg.model).toBe('gpt-5.3-codex');
+  });
+
+  it('remaps foreign model when provider is explicit on node', async () => {
+    mockGetAgentProviderDag.mockImplementation(() => ({
+      sendQuery: mockSendQueryDag,
+      getType: () => 'codex',
+      getCapabilities: mockCodexCapabilities,
+    }));
+
+    const mockDeps = createMockDeps();
+    const platform = createMockPlatform();
+    const workflowRun = makeWorkflowRun();
+
+    await executeDagWorkflow(
+      mockDeps,
+      platform,
+      'conv-provider',
+      testDir,
+      {
+        name: 'model-remap-explicit',
+        nodes: [{ id: 'implement', command: 'my-cmd', model: 'sonnet', provider: 'codex' }],
+      },
+      workflowRun,
+      'claude',
+      undefined,
+      join(testDir, 'artifacts'),
+      join(testDir, 'logs'),
+      'main',
+      'docs/',
+      { ...minimalConfig, assistant: 'claude' }
+    );
+
+    const optionsArg = mockSendQueryDag.mock.calls[0]?.[3] as { model?: string };
+    expect(optionsArg.model).toBe('gpt-5.3-codex');
   });
 
   it('node with explicit provider: claude routes to claude even when workflowProvider is codex', async () => {

@@ -147,8 +147,7 @@ function resolveTitleAssistantType(
 ): string {
   // Per CLAUDE.md, provider is resolved via an explicit chain:
   // node.provider ?? workflow.provider ?? config.assistant. Model never
-  // influences provider selection — vendor SDKs add new model names faster
-  // than we can keep a mapping in sync.
+  // influences provider selection; foreign model strings remap at execution time.
   const fallbackAssistant = defaultAssistant ?? conversationAssistant ?? 'claude';
   if (workflow.provider) return workflow.provider;
   return fallbackAssistant;

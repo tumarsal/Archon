@@ -396,11 +396,9 @@ describe('executeWorkflow', () => {
       expect(mockExecuteDagWorkflow).toHaveBeenCalledTimes(1);
     });
 
-    it('passes workflow.model through unchanged when workflow.provider is unset', async () => {
+    it('keeps native workflow.model when it matches default provider', async () => {
       const store = makeStore();
       const deps = makeDeps(store);
-      // Provider falls back to config.assistant ('claude'); model is forwarded
-      // verbatim. The SDK is the source of truth for what model strings work.
       await executeWorkflow(
         deps,
         makePlatform(),
@@ -411,13 +409,36 @@ describe('executeWorkflow', () => {
         'db-conv-1'
       );
       expect(mockExecuteDagWorkflow).toHaveBeenCalledTimes(1);
+      expect(mockExecuteDagWorkflow.mock.calls[0]?.[7]).toBe('sonnet');
     });
 
-    it('passes provider+model through to the SDK without re-routing on model name', async () => {
-      // Provider is explicit; the model string is forwarded verbatim to
-      // whichever SDK the resolved provider names. A workflow that sets
-      // provider:codex with a Claude-looking model gets the request handed
-      // to the codex SDK as-is — the SDK decides whether to accept it.
+    it('remaps foreign workflow.model to default provider tier', async () => {
+      const store = makeStore();
+      const codexDeps: WorkflowDeps = {
+        ...makeDeps(store),
+        loadConfig: mock(
+          async (): Promise<WorkflowConfig> => ({
+            assistant: 'codex',
+            assistants: { claude: {}, codex: { model: 'gpt-5.3-codex' } },
+            baseBranch: '',
+            commands: { folder: '' },
+          })
+        ),
+      };
+      await executeWorkflow(
+        codexDeps,
+        makePlatform(),
+        'conv-1',
+        '/tmp',
+        makeWorkflow({ model: 'sonnet' }),
+        'test message',
+        'db-conv-1'
+      );
+      expect(mockExecuteDagWorkflow.mock.calls[0]?.[6]).toBe('codex');
+      expect(mockExecuteDagWorkflow.mock.calls[0]?.[7]).toBe('gpt-5.3-codex');
+    });
+
+    it('remaps explicit provider+foreign model before DAG execution', async () => {
       const store = makeStore();
       const deps = makeDeps(store);
       await executeWorkflow(
@@ -429,7 +450,8 @@ describe('executeWorkflow', () => {
         'test message',
         'db-conv-1'
       );
-      expect(mockExecuteDagWorkflow).toHaveBeenCalledTimes(1);
+      expect(mockExecuteDagWorkflow.mock.calls[0]?.[6]).toBe('codex');
+      expect(mockExecuteDagWorkflow.mock.calls[0]?.[7]).toBe('gpt-5.3-codex');
     });
 
     it('throws when workflow.provider is not a registered provider', async () => {

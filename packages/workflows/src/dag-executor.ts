@@ -26,6 +26,7 @@ import {
   getProviderCapabilities,
   getRegisteredProviders,
   isRegisteredProvider,
+  remapModelForProvider,
 } from '@archon/providers';
 import type {
   DagNode,
@@ -341,6 +342,46 @@ export function substituteNodeOutputRefs(
 // buildSDKHooksFromYAML moved to @archon/providers/src/claude/provider.ts
 // loadMcpConfig moved to @archon/providers/src/mcp/config.ts
 
+/** Remap a foreign model string to a native model for the resolved provider. */
+async function applyModelRemapForProvider(
+  rawModel: string | undefined,
+  provider: string,
+  assistantConfig: Record<string, unknown> | undefined,
+  platform: IWorkflowPlatform,
+  conversationId: string,
+  workflowRunId: string,
+  nodeId: string
+): Promise<string | undefined> {
+  const assistantDefaults =
+    assistantConfig && typeof assistantConfig === 'object'
+      ? { model: assistantConfig.model as string | undefined }
+      : undefined;
+  const remap = remapModelForProvider(rawModel, provider, assistantDefaults);
+  if (remap.reason === 'pi_no_assistant_model_ref' && rawModel?.trim()) {
+    getLog().warn({ nodeId, provider, model: rawModel }, 'dag.model_remap_pi_no_assistant_ref');
+  }
+  if (remap.remapped && remap.model) {
+    getLog().info(
+      {
+        nodeId,
+        provider,
+        from: rawModel,
+        to: remap.model,
+        tier: remap.tier,
+        reason: remap.reason,
+      },
+      'dag.model_remapped'
+    );
+    await safeSendMessage(
+      platform,
+      conversationId,
+      `Note: Node '${nodeId}' model \`${rawModel}\` was remapped to \`${remap.model}\` for provider ${provider} (tier: ${remap.tier}).`,
+      { workflowId: workflowRunId, nodeName: nodeId }
+    );
+  }
+  return remap.model;
+}
+
 /**
  * Resolve per-node provider and model.
  * Node-level overrides take precedence over workflow defaults.
@@ -365,7 +406,7 @@ async function resolveNodeProviderAndModel(
   options: SendQueryOptions | undefined;
 }> {
   // Provider is explicit: node.provider ?? workflow.provider. Model never
-  // influences provider selection. Model strings pass through to the SDK.
+  // influences provider selection; foreign model strings remap to provider tier.
   const provider: string = node.provider ?? workflowProvider;
   if (!isRegisteredProvider(provider)) {
     throw new Error(
@@ -377,11 +418,21 @@ async function resolveNodeProviderAndModel(
   }
 
   const providerAssistantConfig = config.assistants[provider];
-  const model: string | undefined =
+  const rawModel: string | undefined =
     node.model ??
     (provider === workflowProvider
       ? workflowModel
       : (providerAssistantConfig?.model as string | undefined));
+
+  const model = await applyModelRemapForProvider(
+    rawModel,
+    provider,
+    providerAssistantConfig,
+    platform,
+    conversationId,
+    workflowRunId,
+    node.id
+  );
 
   // Get provider capabilities for capability warnings (static lookup, no instantiation)
   const caps = getProviderCapabilities(provider);
@@ -2858,11 +2909,20 @@ export async function executeDagWorkflow(
               );
             }
             const loopAssistantConfig = config.assistants[loopProvider];
-            const loopModel: string | undefined =
+            const loopRawModel: string | undefined =
               node.model ??
               (loopProvider === workflowProvider
                 ? workflowModel
                 : (loopAssistantConfig?.model as string | undefined));
+            const loopModel = await applyModelRemapForProvider(
+              loopRawModel,
+              loopProvider,
+              loopAssistantConfig,
+              platform,
+              conversationId,
+              workflowRun.id,
+              node.id
+            );
 
             const output = await executeLoopNode(
               deps,
