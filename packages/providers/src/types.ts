@@ -104,7 +104,7 @@ export interface PiProviderDefaults {
  */
 export interface KimiProviderDefaults {
   [key: string]: unknown;
-  /** Default model id for Kimi CLI (e.g. `kimi-latest`). */
+  /** Default model name from ~/.kimi/config.toml (e.g. `kimi-for-coding`). */
   model?: string;
   /** Enable thinking mode when the model supports it. */
   thinking?: boolean;

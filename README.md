@@ -210,20 +210,37 @@ The coding agent handles workflow selection, branch naming, and worktree isolati
 
 ### Moonshot Kimi (optional)
 
-Archon can drive **[Kimi Code](https://platform.kimi.ai/)** via the `kimi` CLI ([Agent SDK](https://www.npmjs.com/package/@moonshot-ai/kimi-agent-sdk)). Install and authenticate the CLI per Moonshot’s docs first (`kimi` on your `PATH`, or set `assistants.kimi.executable` to the binary).
+Archon drives **[Kimi Code](https://platform.kimi.ai/)** through the `kimi` CLI and [`@moonshot-ai/kimi-agent-sdk`](https://www.npmjs.com/package/@moonshot-ai/kimi-agent-sdk) (Wire mode: `kimi --wire`).
+
+**Prerequisites:**
+
+1. Install the CLI — see [Kimi CLI docs](https://moonshotai.github.io/kimi-cli/en/guides/getting-started.html).
+2. Authenticate: `kimi login` (writes `~/.kimi/config.toml`). For CI, you can use `KIMI_API_KEY` instead.
+3. Ensure Archon can find the binary — often `~/.local/bin/kimi`. Set `KIMI_BIN_PATH` or `assistants.kimi.executable` if your server process does not have `~/.local/bin` on `PATH`.
 
 **Global defaults** (`~/.archon/config.yaml` or repo `.archon/config.yaml` under `assistants.kimi`):
 
 | Setting | Purpose |
 |---------|---------|
-| `model` | Model id (e.g. `kimi-latest`). Optional — CLI/`parseConfig` defaults apply. |
-| `thinking` | Enable thinking mode when supported (`true` / `false`). |
-| `yoloMode` | Auto-approve tool runs (`true` by default — suited for headless workflows). |
-| `executable` | Path to `kimi` if not on `PATH`. |
-| `shareDir` | Kimi config/state dir (maps to SDK `shareDir` / `KIMI_SHARE_DIR`). |
+| `model` | Model **name** from `~/.kimi/config.toml` (e.g. `kimi-for-coding`). Omit to use `default_model` from that file. |
+| `thinking` | Enable thinking mode (`true` / `false`). Workflow `thinking: enabled` / `disabled` is mapped for Kimi nodes. |
+| `yoloMode` | Maps to CLI `--yolo` (auto-approve tools). Default `true` for headless workflows. |
+| `executable` | Path to `kimi` if not auto-detected. |
+| `shareDir` | Kimi data dir (same as env `KIMI_SHARE_DIR`). |
 | `env` | Extra env vars for the CLI session (only fills keys **not** already set in your shell). |
 
-**Workflows:** set `provider: kimi` on the workflow or on individual DAG nodes. Per-node overrides include `model`, `thinking`, and `yoloMode`. Chat/default assistant: `DEFAULT_AI_ASSISTANT=kimi` or `defaultAssistant: kimi` in config.
+**Environment variables (optional):**
+
+| Variable | Purpose |
+|----------|---------|
+| `KIMI_BIN_PATH` | Override path to the `kimi` executable |
+| `KIMI_API_KEY` | API key when not using `kimi login` |
+| `KIMI_SHARE_DIR` | Override `~/.kimi` config/session directory |
+| `DEFAULT_AI_ASSISTANT` | Set to `kimi` for chat routing |
+
+**Workflows:** set `provider: kimi` on the workflow or on individual DAG nodes. Per-node overrides: `model`, `thinking`, `yoloMode`.
+
+Verify setup: `archon doctor` (checks Kimi when `DEFAULT_AI_ASSISTANT=kimi`).
 
 ## Web UI
 

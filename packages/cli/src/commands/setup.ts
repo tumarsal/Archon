@@ -1002,7 +1002,7 @@ After upgrading, run 'archon setup' again.`,
 
   // Determine default assistant — use the registry, but keep setup/auth flows built-in only.
   // Default to first registered built-in provider rather than hardcoding 'claude'.
-  let defaultAssistant = getRegisteredProviders().find(p => p.builtIn)?.id ?? 'kimi';
+  let defaultAssistant = getRegisteredProviders().find(p => p.builtIn)?.id ?? 'claude';
 
   // `hasPi` may have been cleared above by a failed module check, so build the
   // selectedProviders list AFTER the Pi block.

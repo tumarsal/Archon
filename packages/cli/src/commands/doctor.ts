@@ -95,6 +95,36 @@ export function probeAuthJsonExists(path: string): boolean {
   return existsSync(path);
 }
 
+export async function checkKimi(env: NodeJS.ProcessEnv): Promise<CheckResult> {
+  const label = 'Kimi CLI';
+  const isDefault = env.DEFAULT_AI_ASSISTANT === 'kimi';
+
+  if (!isDefault) {
+    return { label, status: 'skip', message: 'Kimi not configured as default assistant' };
+  }
+
+  try {
+    const { resolveKimiExecutablePath } = await import('@archon/providers/community/kimi');
+    const binaryPath = await resolveKimiExecutablePath(undefined, env);
+    await execFileAsync(binaryPath, ['--version'], { timeout: 10_000 });
+
+    const { probeKimiAuthenticated } = await import('@archon/providers/community/kimi');
+    if (await probeKimiAuthenticated(env)) {
+      const apiKey = (env.KIMI_API_KEY ?? '').trim();
+      const authNote = apiKey ? 'KIMI_API_KEY set' : 'kimi login OK';
+      return { label, status: 'pass', message: `${binaryPath} (spawns OK), ${authNote}` };
+    }
+
+    return {
+      label,
+      status: 'fail',
+      message: 'Kimi is default but not authenticated. Run `kimi login` or set KIMI_API_KEY.',
+    };
+  } catch (err) {
+    return { label, status: 'fail', message: (err as Error).message };
+  }
+}
+
 export async function checkPi(env: NodeJS.ProcessEnv): Promise<CheckResult> {
   const label = 'Pi provider';
   const isDefault = env.DEFAULT_AI_ASSISTANT === 'pi';
@@ -278,6 +308,7 @@ export async function doctorCommand(
     : [
         checkClaudeBinary(env),
         checkGhAuth(env),
+        checkKimi(env),
         checkPi(env),
         checkDatabase(),
         checkWorkspaceWritable(),

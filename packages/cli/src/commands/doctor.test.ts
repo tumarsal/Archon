@@ -16,6 +16,7 @@ import {
   checkClaudeBinary,
   checkDatabase,
   checkGhAuth,
+  checkKimi,
   checkPi,
   checkWorkspaceWritable,
   checkBundledDefaults,
@@ -105,6 +106,44 @@ describe('checkGhAuth', () => {
     const result = await checkGhAuth({ GH_TOKEN: 'ghp_y' });
     expect(result.status).toBe('fail');
     expect(result.message).toContain('not logged in');
+  });
+});
+
+describe('checkKimi', () => {
+  let execSpy: ReturnType<typeof spyOn<typeof git, 'execFileAsync'>>;
+
+  beforeEach(() => {
+    execSpy = spyOn(git, 'execFileAsync');
+  });
+
+  afterEach(() => {
+    execSpy.mockRestore();
+  });
+
+  it('returns skip when Kimi is not the default assistant', async () => {
+    const result = await checkKimi({});
+    expect(result.status).toBe('skip');
+    expect(result.message).toContain('not configured');
+  });
+
+  it('returns fail when KIMI_BIN_PATH points to a missing file', async () => {
+    const result = await checkKimi({
+      DEFAULT_AI_ASSISTANT: 'kimi',
+      KIMI_BIN_PATH: '/nonexistent/archon-kimi-test-binary',
+    });
+    expect(result.status).toBe('fail');
+    expect(result.message).toContain('does not exist');
+  });
+
+  it('returns pass when binary spawns and KIMI_API_KEY is set', async () => {
+    execSpy.mockResolvedValue({ stdout: 'kimi 1.0', stderr: '' });
+    const result = await checkKimi({
+      DEFAULT_AI_ASSISTANT: 'kimi',
+      KIMI_BIN_PATH: process.execPath,
+      KIMI_API_KEY: 'sk-test',
+    });
+    expect(result.status).toBe('pass');
+    expect(result.message).toContain('KIMI_API_KEY');
   });
 });
 

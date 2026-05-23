@@ -1,15 +1,10 @@
 /**
- * Kimi community provider — `@moonshot-ai/kimi-agent-sdk` over Kimi Code CLI.
+ * Kimi community provider — `@moonshot-ai/kimi-agent-sdk` over Kimi Code CLI (`kimi --wire`).
  *
- * The SDK is dynamically imported inside `sendQuery()` only so registering this
- * provider never pulls Node builtins / subprocess wiring into callers that
- * never invoke Kimi (mirrors the Pi lazy-load discipline).
+ * SDK is dynamically imported inside `sendQuery()` only (see provider-lazy-load.test.ts).
  *
- * **Headless workflows:** `yoloMode` defaults to true (configurable via
- * `assistants.kimi.yoloMode` or node `yoloMode`). Without it, tool approvals
- * can stall non-interactive runs. Interactive `ApprovalRequest` events are
- * still answered with `approve_for_session` as a safety net when the CLI
- * emits them despite yolo mode.
+ * Headless: `yoloMode` defaults to true (`--yolo`). `QuestionRequest` events are
+ * auto-dismissed via `turn.respondQuestion()` when the CLI emits them.
  */
 import { createLogger } from '@archon/paths';
 import type { ContentPart } from '@moonshot-ai/kimi-agent-sdk';
@@ -22,10 +17,15 @@ import type {
   TokenUsage,
 } from '../../types';
 
+import { assertKimiAuthenticated } from './auth';
+import { resolveKimiExecutablePath } from './binary-resolver';
 import { KIMI_CAPABILITIES } from './capabilities';
 import { parseKimiConfig } from './config';
 import { mapKimiStreamEvent } from './event-bridge';
+import { resolveKimiModel } from './model';
+import { buildDismissQuestionAnswers, type KimiQuestionRequestPayload } from './questions';
 import { augmentPromptForJsonSchema, tryParseStructuredOutput } from './structured-json';
+import { resolveKimiThinking } from './thinking';
 
 let cachedLog: ReturnType<typeof createLogger> | undefined;
 function getLog(): ReturnType<typeof createLogger> {
@@ -40,7 +40,8 @@ export class KimiProvider implements IAgentProvider {
     resumeSessionId?: string,
     requestOptions?: SendQueryOptions
   ): AsyncGenerator<MessageChunk> {
-    const { createSession, formatContentOutput } = await import('@moonshot-ai/kimi-agent-sdk');
+    const kimiSdk = await import('@moonshot-ai/kimi-agent-sdk');
+    const { createSession, formatContentOutput, isLoggedIn, parseConfig } = kimiSdk;
 
     const assistantConfig = requestOptions?.assistantConfig ?? {};
     const kimiConfig = parseKimiConfig(assistantConfig);
@@ -58,32 +59,6 @@ export class KimiProvider implements IAgentProvider {
       }
     }
 
-    let effectivePrompt = prompt;
-    const schema = requestOptions?.outputFormat?.schema;
-    if (requestOptions?.outputFormat?.type === 'json_schema' && schema) {
-      effectivePrompt = augmentPromptForJsonSchema(prompt, schema);
-    }
-
-    let model = requestOptions?.model ?? kimiConfig.model;
-    if (!model) {
-      try {
-        const { parseConfig } = await import('@moonshot-ai/kimi-agent-sdk');
-        model = parseConfig(kimiConfig.shareDir).defaultModel ?? undefined;
-      } catch (err) {
-        getLog().debug({ err }, 'kimi.parse_config_failed');
-      }
-    }
-    if (!model) {
-      model = 'kimi-latest';
-    }
-
-    const nodeThinking = requestOptions?.nodeConfig?.thinking;
-    const thinking =
-      typeof nodeThinking === 'boolean' ? nodeThinking : (kimiConfig.thinking ?? false);
-
-    const rawNodeYolo = requestOptions?.nodeConfig?.yoloMode;
-    const yoloMode = typeof rawNodeYolo === 'boolean' ? rawNodeYolo : (kimiConfig.yoloMode ?? true);
-
     const sessionEnv: Record<string, string> = {};
     if (kimiConfig.env) {
       for (const [k, v] of Object.entries(kimiConfig.env)) {
@@ -96,13 +71,46 @@ export class KimiProvider implements IAgentProvider {
       Object.assign(sessionEnv, requestOptions.env);
     }
 
+    assertKimiAuthenticated(isLoggedIn, kimiConfig.shareDir, sessionEnv);
+
+    const executable = await resolveKimiExecutablePath(kimiConfig.executable);
+
+    let effectivePrompt = prompt;
+    const schema = requestOptions?.outputFormat?.schema;
+    if (requestOptions?.outputFormat?.type === 'json_schema' && schema) {
+      effectivePrompt = augmentPromptForJsonSchema(prompt, schema);
+    }
+
+    let parsedKimiConfig: ReturnType<typeof parseConfig>;
+    try {
+      parsedKimiConfig = parseConfig(kimiConfig.shareDir);
+    } catch (err) {
+      getLog().debug({ err }, 'kimi.parse_config_failed');
+      parsedKimiConfig = { defaultModel: null, defaultThinking: false, models: [] };
+    }
+
+    const model = resolveKimiModel(
+      requestOptions?.model,
+      kimiConfig,
+      parsedKimiConfig.defaultModel
+    );
+
+    const thinking = resolveKimiThinking(
+      requestOptions?.nodeConfig,
+      kimiConfig,
+      parsedKimiConfig.defaultThinking
+    );
+
+    const rawNodeYolo = requestOptions?.nodeConfig?.yoloMode;
+    const yoloMode = typeof rawNodeYolo === 'boolean' ? rawNodeYolo : (kimiConfig.yoloMode ?? true);
+
     const session = createSession({
       workDir: cwd,
       sessionId: resumeSessionId,
-      model,
+      ...(model !== undefined ? { model } : {}),
       thinking,
       yoloMode,
-      executable: kimiConfig.executable,
+      executable,
       env: Object.keys(sessionEnv).length > 0 ? sessionEnv : undefined,
       shareDir: kimiConfig.shareDir,
     });
@@ -140,11 +148,11 @@ export class KimiProvider implements IAgentProvider {
           continue;
         }
         if (event.type === 'QuestionRequest') {
-          yield {
-            type: 'system',
-            content:
-              '⚠️ Kimi QuestionRequest cannot be answered in headless Archon; enable `yoloMode` or use an interactive client.',
-          };
+          const payload = event.payload as KimiQuestionRequestPayload;
+          const answers = buildDismissQuestionAnswers(payload);
+          const rpcId = (event as { requestId?: string }).requestId ?? payload.id;
+          await turn.respondQuestion(rpcId, payload.id, answers);
+          getLog().debug({ questionId: payload.id }, 'kimi.question_dismissed');
           continue;
         }
         if (event.type === 'HookRequest' || event.type === 'ToolCallRequest') {

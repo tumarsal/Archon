@@ -7,10 +7,19 @@ mock.module('@archon/paths', () => ({
   createLogger: mock(() => mockLogger),
 }));
 
+mock.module('./binary-resolver', () => ({
+  resolveKimiExecutablePath: mock(async () => '/mock/kimi'),
+}));
+
+mock.module('./auth', () => ({
+  assertKimiAuthenticated: mock(() => {}),
+}));
+
 /** Scripted Kimi stream events per test (Turn async iterator). */
 let scriptedEvents: { type: string; payload?: unknown }[] = [];
-/** Resolved RunResult.status after scripted replay. */
 let turnStatus: 'finished' | 'cancelled' | 'max_steps_reached' = 'finished';
+
+const mockRespondQuestion = mock(async () => {});
 
 function createTurnMock() {
   return {
@@ -21,6 +30,7 @@ function createTurnMock() {
       return { status: turnStatus, steps: 1 };
     },
     approve: mock(async () => {}),
+    respondQuestion: mockRespondQuestion,
     interrupt: mock(async () => {}),
     get result(): Promise<{ status: typeof turnStatus; steps?: number }> {
       return Promise.resolve({ status: turnStatus, steps: 1 });
@@ -28,14 +38,9 @@ function createTurnMock() {
   };
 }
 
-let latestTurn: ReturnType<typeof createTurnMock>;
-
 const mockSession = {
   sessionId: 'kimi-session-test',
-  prompt: mock((_content: string) => {
-    latestTurn = createTurnMock();
-    return latestTurn;
-  }),
+  prompt: mock((_content: string) => createTurnMock()),
   close: mock(async () => {}),
 };
 
@@ -44,7 +49,12 @@ const mockCreateSession = mock(() => mockSession);
 mock.module('@moonshot-ai/kimi-agent-sdk', () => ({
   createSession: mockCreateSession,
   formatContentOutput: mock((x: unknown) => (typeof x === 'string' ? x : JSON.stringify(x))),
-  parseConfig: mock(() => ({ defaultModel: null, defaultThinking: false, models: [] })),
+  parseConfig: mock(() => ({
+    defaultModel: null,
+    defaultThinking: false,
+    models: [],
+  })),
+  isLoggedIn: mock(() => true),
 }));
 
 import { KimiProvider } from './provider';
@@ -56,6 +66,7 @@ describe('KimiProvider', () => {
     mockCreateSession.mockClear();
     mockSession.prompt.mockClear();
     mockSession.close.mockClear();
+    mockRespondQuestion.mockClear();
   });
 
   test('yields assistant chunks and terminal result', async () => {
@@ -69,19 +80,57 @@ describe('KimiProvider', () => {
     const results = chunks.filter(x => x.type === 'result');
     expect(results).toHaveLength(1);
     expect(results[0]?.sessionId).toBe('kimi-session-test');
-    expect(mockCreateSession).toHaveBeenCalled();
-    const opts = mockCreateSession.mock.calls[0]?.[0] as { yoloMode?: boolean };
+    const opts = mockCreateSession.mock.calls[0]?.[0] as {
+      yoloMode?: boolean;
+      executable?: string;
+    };
     expect(opts?.yoloMode).toBe(true);
+    expect(opts?.executable).toBe('/mock/kimi');
   });
 
-  test('defaults model when omitted', async () => {
+  test('omits model when not configured so CLI uses default_model', async () => {
     scriptedEvents = [];
     const provider = new KimiProvider();
     for await (const _ of provider.sendQuery('x', '/cwd')) {
-      // drain stream
+      // drain
     }
     const opts = mockCreateSession.mock.calls[0]?.[0] as { model?: string };
-    expect(opts?.model).toBe('kimi-latest');
+    expect(opts?.model).toBeUndefined();
+  });
+
+  test('passes explicit model from assistant config', async () => {
+    scriptedEvents = [];
+    const provider = new KimiProvider();
+    for await (const _ of provider.sendQuery('x', '/cwd', undefined, {
+      assistantConfig: { model: 'kimi-for-coding' },
+    })) {
+      // drain
+    }
+    const opts = mockCreateSession.mock.calls[0]?.[0] as { model?: string };
+    expect(opts?.model).toBe('kimi-for-coding');
+  });
+
+  test('dismisses QuestionRequest via respondQuestion', async () => {
+    scriptedEvents = [
+      {
+        type: 'QuestionRequest',
+        payload: {
+          id: 'q-1',
+          tool_call_id: 'tc-1',
+          questions: [
+            {
+              question: 'Pick one',
+              options: [{ label: 'A' }, { label: 'B' }],
+            },
+          ],
+        },
+      },
+    ];
+    const provider = new KimiProvider();
+    for await (const _ of provider.sendQuery('x', '/cwd')) {
+      // drain
+    }
+    expect(mockRespondQuestion).toHaveBeenCalled();
   });
 
   test('emits error terminal chunk when turn fails', async () => {
